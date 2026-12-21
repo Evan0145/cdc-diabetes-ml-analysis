@@ -1,6 +1,6 @@
 from pathlib import Path
 from urllib.parse import quote
-from benchmarks import home_comparison
+from benchmarks import home_comparison, pct
 from analysis_views import VIEWS, table, SLATE, CLAY, GROUPS
 
 import streamlit as st
@@ -72,13 +72,47 @@ st.html("<style>"+"".join(rules)+"</style>")
 with st.sidebar.expander("研究方法與資料來源"):
     st.markdown("""[UCI 891 健康問卷](https://archive.ics.uci.edu/dataset/891/)
 
-樣本統計未加權。陽性指問卷中的既有標籤，無法據此推估未來發病率。
+樣本統計未加權。比對原作者的三分類檔後，二分類陽性僅對應糖尿病類別，4,631 筆前期歸在陰性組。不能推估未來發病率。
 
 **分類**　五折交叉驗證，每筆問卷僅在所屬保留折評估一次。
 
 **BMI 迴歸**　保留 20% 樣本作為測試集。
 
 **分群**　K-Means 使用 11 項特徵，不含糖尿病標籤。""")
+# A fresh checkout includes aggregate tables but no survey, row-level scores or model.
+root=HERE.parent
+required={
+    "overview":["data/cdc_diabetes_891.csv","results/predictions/classification_oof.parquet",
+                "results/predictions/ablation_oof.parquet"],
+    "explore":["data/cdc_diabetes_891.csv"],
+    "classification":["results/predictions/classification_oof.parquet"],
+    "bmi":["results/predictions/regression_predictions.parquet"],
+    "groups":["results/predictions/cluster_assignments.parquet"],
+    "strategy":["data/cdc_diabetes_891.csv","results/predictions/classification_oof.parquet",
+                "results/predictions/ablation_oof.parquet","results/predictions/strategies.parquet"],
+    "scenario":["results/models/catboost_fold1.cbm","results/models/scenario.json"],
+}
+tables={
+    "overview":"dataset_summary labels model_comparison",
+    "explore":"",
+    "classification":"model_comparison dataset_summary feature_importance",
+    "bmi":"regression_metrics coefficients",
+    "groups":"cluster_profiles cluster_z pca_variance cluster_selection",
+    "strategy":"strategy_metrics model_comparison feature_ablation",
+    "scenario":"cluster_profiles",
+}
+route=routes[page]
+inputs=required[route]+[f"results/tables/{name}.csv" for name in tables[route].split()]
+missing=[f for f in inputs if not (root/f).is_file()]
+if missing:
+    st.title("本機研究資料尚未備妥")
+    st.info("此頁需要原始問卷或本機重建的研究檔。請在專案根目錄依序執行以下指令，完成後重新載入。")
+    st.code("\n".join(r".\.venv\Scripts\python.exe -X utf8 scripts/" + name + ".py"
+                      for name in ("prepare_data","run_phase2","build_scenario","verify_release")),language="powershell")
+    st.caption("完整重建會更新本機 Notebook 輸出和研究結果。若只缺情境模型且其他步驟已完成，可直接執行 build_scenario.py。")
+    st.write("此頁缺少的檔案")
+    st.code("\n".join(missing),language="text")
+    st.stop()
 if page:
     VIEWS[page-1]()
     st.stop()
@@ -99,25 +133,25 @@ missed=int(groups.漏判數.sum())
 avg=hits/counts[1]
 st.html(f"""<div class="study-title">CatBoost 辨識效能</div>
 <div class="study-description">辨識陽性 {hits:,} 人　漏判 {missed:,} 人　
-召回率（Recall）{avg:.2%}　精確率（Precision）{hits/budget:.2%}</div>""")
+召回率（Recall）{pct(avg)}　精確率（Precision）{pct(hits/budget)}</div>""")
 left,right = st.columns([2,1],gap="small")
 with left.container(key="recall"):
     st.html('<div class="heading">各族群召回率</div><div class="note">各折獨立分群，虛線代表整體召回率</div>')
     names = GROUPS
     fig = go.Figure(go.Bar(x=groups.Recall,y=names,orientation="h",width=.46,
         marker_color=[CLAY if x==groups.Recall.min() and x<avg else SLATE for x in groups.Recall],
-        customdata=groups[["陽性數","漏判數"]].values,
-        hovertemplate="%{y}<br>召回率 %{x:.2%}<br>陽性 %{customdata[0]:,} 人<br>漏判 %{customdata[1]:,} 人<extra></extra>"))
+        customdata=groups[["陽性數","漏判數"]].values,hovertext=[pct(v) for v in groups.Recall],
+        hovertemplate="%{y}<br>召回率 %{hovertext}<br>陽性 %{customdata[0]:,} 人<br>漏判 %{customdata[1]:,} 人<extra></extra>"))
     fig.update_layout(margin=dict(l=1,r=75,t=38,b=32),
         yaxis=dict(autorange="reversed",ticks="outside",tickcolor="white",ticklen=9,automargin=True,fixedrange=True),
         xaxis=dict(range=[0,1],tickformat=".0%",dtick=.5,tickangle=0,gridcolor="#dae3eb",fixedrange=True,zeroline=False))
     for label,rate in zip(names,groups.Recall):
         fig.add_annotation(x=1,xref="paper",y=label,xanchor="left",xshift=6,
-                           text=f"<b>{rate:.2%}</b>",showarrow=False)
+                           text=f"<b>{pct(rate)}</b>",showarrow=False)
     fig.add_vline(x=avg,line_dash="dash",line_color="#546678",line_width=1.5)
     fig.add_annotation(x=avg,y=1,yref="paper",yanchor="bottom",yshift=4,showarrow=False,
                        xanchor="right" if avg>.65 else "left" if avg<.35 else "center",
-                       text=f"整體 {avg:.2%}",bgcolor="#edf1f4",font_color="#334f65",borderpad=3)
+                       text=f"整體 {pct(avg)}",bgcolor="#edf1f4",font_color="#334f65",borderpad=3)
     chart(fig,"group_recall",245)
 
 with right.container(key="labels"):
@@ -131,16 +165,20 @@ with right.container(key="labels"):
         note=f"全體漏判 {missed:,} 人。"
     else:
         n_low=groups.loc[groups.Recall.eq(minimum),"漏判數"].sum()
-        note=f"低於整體 {(avg-minimum)*100:.2f} 個百分點。漏判 {n_low:,} 人，占全部漏判的 {n_low/missed:.2%}。"
+        gap=(avg-minimum)*100
+        gap_text=f"{gap:.2f}" if gap>=.005 else "不到 0.01"
+        note=f"低於整體 {gap_text} 個百分點。漏判 {n_low:,} 人，占全部漏判的 {n_low/missed:.2%}。"
     st.html(f"""<div class="finding"><div class="heading">{title}</div>
-    <span>{label}</span><strong>{minimum:.2%}</strong><p>{note}</p></div>""")
+    <span>{label}</span><strong>{pct(minimum)}</strong><p>{note}</p></div>""")
     st.button("隨機森林策略分析",key="open_fixed",on_click=navigate,args=(5,"篩選策略"),width="stretch")
 
 with st.container(key="launch"):
     for col,(idx,title) in zip(st.columns(3),[(1,"探索健康資料"),(2,"比較分類模型"),(6,"模擬健康條件")]):
         col.button(title+"　→",key=f"jump{idx}",on_click=navigate,args=(idx,),width="stretch")
 with st.expander("指標定義與排序方法"):
-    st.markdown("""**召回率（Recall）**　實際陽性者中，入選者所占的比例。
+    st.markdown("""**問卷陽性**　依檔案逐列核對，前期歸入 0 類。陽性比例不含糖尿病前期。
+
+**召回率（Recall）**　實際陽性者中，入選者所占的比例。
 
 **精確率（Precision）**　入選者中，實際陽性者所占的比例。
 

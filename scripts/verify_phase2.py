@@ -102,6 +102,14 @@ def oof_check(d):
     close(d.折,folds.loc[d.index])
 
 
+def check_overlap():
+    x=raw.drop(columns=["ID","Diabetes_binary"])
+    key=x.groupby(list(x.columns)).ngroup()
+    shared=folds.groupby(key).transform("nunique").gt(1)
+    assert key.nunique()==227908 and shared.sum()==34504
+    print("PASS predictors: 227908 unique profiles; 34504 rows share predictors across folds")
+
+
 def count(d, p):
     hit = p & d.陽性.eq(1)
     young = d.群.str.startswith("1 ")
@@ -197,5 +205,6 @@ def artifacts():
 
 if __name__=="__main__":
     basics()
+    check_overlap()
     advanced()
     artifacts()

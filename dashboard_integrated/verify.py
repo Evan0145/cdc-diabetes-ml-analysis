@@ -23,6 +23,8 @@ def bmi(n):
 oof=pd.read_parquet(Path(__file__).resolve().parents[1]/"results/predictions/classification_oof.parquet",
                     filters=[("模型","==","CatBoost")]).sort_values("row_id")
 def check_home(n):
+    def pct(v):
+        return f"{v:.4%}" if v not in (0,1) and f"{v:.2%}" in ("0.00%","100.00%") else f"{v:.2%}"
     # Independently rank within each fold; do not use the app's cumulative curves.
     selected=oof.groupby("折").分數.rank(method="first",ascending=False)<=n//5+(oof.折<=n%5).astype(int)
     assert selected.sum()==n
@@ -30,11 +32,11 @@ def check_home(n):
     rates=subset.groupby("群",observed=True).selected.mean().sort_index()
     hits=int(subset.selected.sum())
     check(f"{n:,} 人",f"辨識陽性 {hits:,} 人",f"漏判 {len(subset)-hits:,} 人",
-          f"{hits/n:.2%}",f"{hits/len(subset):.2%}",f"{rates.min():.2%}")
+          pct(hits/n),pct(hits/len(subset)),pct(rates.min()))
     bar,groups=[json.loads(el.proto.spec) for el in app.get("plotly_chart")]
     assert bar["data"][0]["text"][-1]==f"{hits:,}"
     assert [a["text"] for a in groups["layout"]["annotations"][:4]]==[
-        f"<b>{x:.2%}</b>" for x in rates]
+        f"<b>{pct(x)}</b>" for x in rates]
     assert np.isclose(groups["layout"]["shapes"][0]["x0"],hits/len(subset))
     if rates.nunique()==1:
         check("四群召回率相同")
@@ -71,6 +73,7 @@ click("restore")
 assert app.session_state["sim_current"]["BMI"]==29
 click("nav0")
 click("jump1")
+assert any("陽性不含糖尿病前期" in it.proto.body for it in app.get("html"))
 app.selectbox[0].select("女性").run()
 check("141,974")
 click("nav0")
@@ -133,6 +136,11 @@ click("nav2")
 assert app.selectbox(key="classification_model").value=="RF"
 assert app.selectbox(key="reference_model").value=="LightGBM"
 assert app.slider(key="score_threshold").value==.6
+for threshold,expected in [(1.,0),(0.,len(oof)),(.6,None)]:
+    app.slider(key="score_threshold").set_value(threshold).run()
+    check()
+    if expected is not None:
+        assert app.dataframe[0].value.標記.eq(expected).all()
 click("nav0")
 click("open_rules")
 assert app.slider(key="budget").value==119071
@@ -145,6 +153,9 @@ assert app.selectbox(key="method").value=="CatBoost＋BMI × 年齡級"
 click("nav0")
 click("open_fixed")
 check("+251","-15")
+app.selectbox(key="rf_strategy").select("C").run()
+check("119,695")
+assert any("+624" in i.value for i in app.info)
 app.selectbox(key="rf_strategy").select("A").run()
 check("4,172")
 click("nav0")

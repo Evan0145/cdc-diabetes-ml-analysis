@@ -8,6 +8,8 @@
 
 這份研究以 253,680 份健康問卷比較三種篩選規則與五種分類模型。固定 119,071 個名額時，CatBoost 辨識出 31,346 筆陽性問卷，比 BMI 優先的期望值多約 **6,339 筆**。整體召回率為 **88.68%**，較年輕活躍群卻只有 **30.75%**。
 
+陽性採原始二分類檔的 1。逐列核對後，糖尿病前期歸入 0。詳見[標籤核對與來源差異](docs/研究報告.md)。
+
 *At the same invitation capacity, CatBoost identified about 6,339 more survey positives than BMI ranking. Recall varied substantially across subgroups, from 30.75% to 98.48%.*
 
 ## Dashboard Preview
@@ -81,7 +83,7 @@ flowchart TD
 
 ## Limitations
 
-- 陽性指 `Diabetes_binary = 1`，依 UCI 定義涵蓋糖尿病前期或糖尿病。樣本未套用調查權重，辨識數不能推算新增確診或未來發病人數。
+- [UCI 欄位文字](https://archive.ics.uci.edu/dataset/891/cdc+diabetes+health+indicators)與實際編碼有出入。與[原作者的三分類檔](https://www.kaggle.com/datasets/alexteboul/diabetes-health-indicators-dataset)核對，只有 `Diabetes_012 = 2` 對應二分類陽性。樣本未套用調查權重，辨識數不能推算新增確診或未來發病人數。
 - 全樣本四群的輪廓係數為 0.1597，族群有重疊。全樣本畫像與逐折分群的成員可能不同。
 - 多次比較使用同一份資料，結果仍需外部驗證。情境模擬採第一折模型，分數未經機率校準，不能推論個人患病機率或介入效果。
 
@@ -104,6 +106,8 @@ python -m venv .venv
 ```
 
 驗收成功時最後一行為 `PASS release`。請保留 Python 斷言，勿以 `-O` 執行。
+
+若要重新核對標籤，另執行 `.\.venv\Scripts\python.exe -X utf8 scripts/verify_labels.py`。此步驟會從 Kaggle 讀取比對資料，不改寫訓練資料。也可加上 `--zip` 指定已下載的原作者 ZIP。
 
 </details>
 

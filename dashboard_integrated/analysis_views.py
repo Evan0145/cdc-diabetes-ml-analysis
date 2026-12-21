@@ -92,7 +92,7 @@ def bars(s, pct=False, signed=False, color=SLATE, integer=False):
 
 
 def explore():
-    intro("健康數據分析","樣本分布與分組陽性比例 · 未加權問卷資料")
+    intro("健康數據分析","未加權問卷樣本 · 陽性不含糖尿病前期")
     raw = load()
     a,b,c = st.columns(3)
     sex = a.selectbox("性別",["全部","女性","男性"])
@@ -369,7 +369,9 @@ def advanced():
         st.session_state.saved_rf_strategy=key
         d=load("strategies")
         p,ref=d[key],d.B
-        st.caption("隨機森林原實驗，獨立於首頁名額。B、D 固定 119,071 人，A、C 依門檻決定人數。")
+        st.caption("隨機森林原實驗，獨立於首頁名額。對照為 B（按分數排序）。B、D 固定 119,071 人，A、C 依門檻決定人數。")
+        if p.sum()!=ref.sum():
+            st.info(f"名額差異 {int(p.sum()-ref.sum()):+,} 人。兩組名額不同，不能直接歸因於排序方式。")
     pos=d.陽性.eq(1)
     hits=int((p & pos).sum())
     numbers(標記人數=f"{p.sum():,}",成功辨識=f"{hits:,}",漏判人數=f"{pos.sum()-hits:,}",誤報人數=f"{p.sum()-hits:,}")

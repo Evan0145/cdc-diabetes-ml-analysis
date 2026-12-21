@@ -48,11 +48,15 @@ def build_curves(stamps):
 
 
 def fold_limits(limit):
+    if isinstance(limit,(bool,np.bool_)) or not isinstance(limit,(int,np.integer)) or limit<1:
+        raise ValueError("名額必須為正整數")
     return limit//N_FOLDS+(np.arange(N_FOLDS)<limit%N_FOLDS)
 
 
 def compare(curves,limit,total):
     quotas=fold_limits(limit)
+    if any(quotas.max()>=c.shape[1] for c in curves.values()):
+        raise ValueError("名額超過樣本數")
     hits=pd.Series({m:c[np.arange(N_FOLDS),quotas].sum() for m,c in curves.items()})
     return pd.DataFrame({"辨識人數":hits,"漏判人數":total-hits,"召回率":hits/total,"精確率":hits/limit})
 
@@ -117,6 +121,13 @@ def reset_budget():
     st.session_state["saved_budget"]=DEFAULT_BUDGET
 
 
+def pct(value):
+    """Do not round nonzero counts to 0% or incomplete coverage to 100%."""
+    if 0<value<.00005 or .99995<=value<1:
+        return f"{value:.4%}"
+    return f"{value:.2%}"
+
+
 def budget_control(size):
     """Keep a single operating point across pages, including after widget cleanup."""
     saved=st.session_state.get("saved_budget",DEFAULT_BUDGET)
@@ -156,8 +167,9 @@ def home_comparison(chart,navigate,slate,clay):
             message=(f"約{'多' if delta>0 else '少'}辨識 {abs(delta):,.0f} 人"
                      if abs(delta)>=.5 else ("辨識人數相同" if delta==0 else "相差不到 1 人"))
             gap_text=f"{gap:+.2f} 個百分點" if abs(gap)>=.005 else ("相同" if gap==0 else "不足 0.01 個百分點")
+            coverage=pct(n/size)
             st.html(f"""<div class="outcome"><span>CatBoost 相較於 BMI 優先</span>
-            <strong>{message}</strong><p>邀請 {n:,} 人（{n/size:.2%}）<br>
+            <strong>{message}</strong><p>邀請 {n:,} 人（{coverage}）<br>
             召回率差異　{gap_text}</p></div>""")
             st.button("完整策略比較",key="open_rules",on_click=navigate,
                       args=(5,"規則與模型比較"),width="stretch")
@@ -177,8 +189,9 @@ def budget_view(draw,numbers,slate,clay):
     t=compare(curves,n,total)
     x,y=t.loc[model],t.loc[rule]
     diff=x.辨識人數-y.辨識人數
-    numbers(問卷覆蓋率=f"{n/size:.2%}",基準預期辨識=f"{y.辨識人數:,.0f}",
-            模型辨識人數=f"{x.辨識人數:,.0f}",辨識人數差=f"{diff:+,.0f}")
+    shown_diff=f"{diff:+,.0f}" if abs(diff)>=.5 else ("0" if diff==0 else "不足 1 人")
+    numbers(問卷覆蓋率=pct(n/size),基準預期辨識=f"{y.辨識人數:,.0f}",
+            模型辨識人數=f"{x.辨識人數:,.0f}",辨識人數差=shown_diff)
     gap=(x.召回率-y.召回率)*100
     explanation=(f"約{'多' if diff>0 else '少'}辨識 <b>{abs(diff):,.0f}</b> 人" if abs(diff)>=.5
                  else ("辨識人數相同" if diff==0 else "辨識人數相差不到 1 人"))
